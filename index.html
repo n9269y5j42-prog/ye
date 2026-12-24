@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>絶対にこぼせない山手線コーヒー</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #141a15;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    touch-action: none;
+  }
+  #game-wrap {
+    position: relative; width: 100%; height: 100%;
+    max-width: 480px; margin: 0 auto; overflow: hidden;
+    background: #1c241e; box-shadow: 0 0 40px rgba(0,0,0,0.6);
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* 上部JR風LCDヘッダー（控えめ設計） */
+  #hud-top {
+    position: absolute; top: 8px; left: 10px; right: 10px;
+    background: rgba(255,255,255,0.92);
+    border-radius: 10px; overflow: hidden;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.22);
+    pointer-events: none; z-index: 5;
+  }
+  #jr-bar {
+    height: 6px; background: #80c241;
+  }
+  #hud-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; gap: 8px;
+  }
+  #station-box {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+  }
+  #jy-badge {
+    background: #80c241; color: #fff; font-weight: 800;
+    font-size: 11px; padding: 2px 5px; border-radius: 4px; flex-shrink: 0;
+  }
+  #station-name {
+    font-size: 15px; font-weight: 800; color: #1b241d;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #station-sub {
+    font-size: 10px; color: #5b695e; font-weight: 600;
+  }
+  #stats-box {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  #coffee-pct {
+    font-size: 14px; font-weight: 900; color: #5a3319;
+    background: #f4ebe1; padding: 2px 8px; border-radius: 99px;
+  }
+  #mute-btn {
+    pointer-events: auto;
+    border: none; background: #e8eee9; color: #2b382d;
+    border-radius: 99px; width: 28px; height: 28px;
+    font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+
+  /* 控えめな横Gインジケーター（視界の邪魔にならない細ピル） */
+  #g-pill {
+    position: absolute; top: 62px; left: 50%; transform: translateX(-50%);
+    width: 120px; height: 6px; border-radius: 99px;
+    background: rgba(0,0,0,0.28); overflow: hidden;
+    pointer-events: none; z-index: 5;
+  }
+  #g-fill {
+    position: absolute; top: 0; height: 100%; width: 0%;
+    left: 50%; background: #ffdf5d; border-radius: 99px;
+    transition: background 0.1s;
+  }
+
+  /* イベント警告・こぼれ原因トースト */
+  #event-banner {
+    position: absolute; top: 76px; left: 50%; transform: translateX(-50%);
+    background: rgba(215, 45, 45, 0.92); color: #fff;
+    font-weight: 800; font-size: 13px; padding: 4px 12px;
+    border-radius: 99px; opacity: 0; transition: opacity 0.15s;
+    pointer-events: none; z-index: 6; white-space: nowrap;
+  }
+  #spill-toast {
+    position: absolute; bottom: 26%; left: 50%; transform: translateX(-50%);
+    background: rgba(60, 28, 12, 0.88); color: #ffeed9;
+    font-weight: 700; font-size: 12px; padding: 4px 10px;
+    border-radius: 8px; opacity: 0; transition: opacity 0.2s;
+    pointer-events: none; z-index: 6; white-space: nowrap;
+  }
+
+  /* スタート・リザルト画面 */
+  .overlay {
+    position: absolute; inset: 0;
+    background: rgba(16, 22, 18, 0.78);
+    backdrop-filter: blur(4px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; z-index: 20; color: #fff; text-align: center;
+  }
+  .card {
+    width: 100%; max-width: 340px;
+    background: #fff; color: #1b241d; border-radius: 18px;
+    padding: 22px 18px; box-shadow: 0 16px 40px rgba(0,0,0,0.4);
+  }
+  .card-tag {
+    display: inline-block; background: #80c241; color: #fff;
+    font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 99px;
+    margin-bottom: 8px;
+  }
+  .card h1 {
+    font-size: 20px; margin: 0 0 8px; line-height: 1.3;
+  }
+  .card p {
+    font-size: 13px; color: #4f5e53; margin: 0 0 14px; line-height: 1.5;
+  }
+  .mode-group {
+    display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px;
+  }
+  .mode-btn {
+    border: 2px solid #d4dfd6; background: #f7faf7; color: #1f2b22;
+    border-radius: 10px; padding: 9px 12px; text-align: left;
+    cursor: pointer; font-weight: 700; font-size: 13px;
+    transition: all 0.12s;
+  }
+  .mode-btn.active {
+    border-color: #80c241; background: #eef7e5; color: #1f3d0c;
+  }
+  .mode-btn small {
+    display: block; font-size: 11px; font-weight: 500; color: #5b695e; margin-top: 2px;
+  }
+  .primary-btn {
+    width: 100%; border: none; background: #80c241; color: #fff;
+    font-size: 16px; font-weight: 800; padding: 12px; border-radius: 12px;
+    cursor: pointer; box-shadow: 0 4px 0 #5b9128;
+  }
+  .primary-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #5b9128; }
+  .share-btn {
+    width: 100%; border: none; background: #14171a; color: #fff;
+    font-size: 14px; font-weight: 800; padding: 11px; border-radius: 12px;
+    cursor: pointer; margin-top: 8px;
+  }
+  .result-stat {
+    font-size: 28px; font-weight: 900; color: #5a3319; margin: 6px 0;
+  }
+  .result-reason {
+    font-size: 12px; background: #fdf1e6; color: #7a3e1a;
+    padding: 6px 10px; border-radius: 8px; margin-bottom: 12px; font-weight: 700;
+  }
+  .hidden { display: none !important; }
+
+  #hint-bottom {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.72);
+    text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+    pointer-events: none; z-index: 5; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <canvas id="c"></canvas>
+
+  <div id="hud-top">
+    <div id="jr-bar"></div>
+    <div id="hud-row">
+      <div id="station-box">
+        <span id="jy-badge">JY01</span>
+        <div>
+          <div id="station-name">東京</div>
+          <div id="station-sub">次は 有楽町</div>
+        </div>
+      </div>
+      <div id="stats-box">
+        <span id="coffee-pct">100%</span>
+        <button id="mute-btn" title="音ON/OFF">🔊</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="g-pill"><div id="g-fill"></div></div>
+  <div id="event-banner"></div>
+  <div id="spill-toast"></div>
+  <div id="hint-bottom">← 左右ドラッグ / 矢印キーでバランス →</div>
+
+  <!-- スタート画面 -->
+  <div id="start-overlay" class="overlay">
+    <div class="card">
+      <span class="card-tag">JY 山手線 外回り</span>
+      <h1>絶対にこぼせない<br>山手線コーヒー</h1>
+      <p>窓の景色とつり革の揺れを読んで、満員電車を耐え抜け！<br>左右にドラッグ（PCは←→キー）でカップの傾きを調整。</p>
+      <div class="mode-group">
+        <button class="mode-btn active" data-mode="loop">
+          🚃 山手線一周モード
+          <small>全30駅（約96秒）の倍速一周。残量0%で終了。</small>
+        </button>
+        <button class="mode-btn" data-mode="endless">
+          ♾️ エンドレス耐久モード
+          <small>揺れがインフレし続ける中、0%まで何駅耐えられるか。</small>
+        </button>
+        <button class="mode-btn" data-mode="perfect">
+          💀 一滴もこぼすなモード
+          <small>液面がフチを1回でも超えたら即アウトのハードコア。</small>
+        </button>
+      </div>
+      <button id="start-btn" class="primary-btn">乗車する（スタート）</button>
+    </div>
+  </div>
+
+  <!-- リザルト画面 -->
+  <div id="result-overlay" class="overlay hidden">
+    <div class="card">
+      <span class="card-tag" id="res-tag">RESULT</span>
+      <h1 id="res-title">ゲーム終了</h1>
+      <div class="result-stat" id="res-stat">残量 0%</div>
+      <div class="result-reason" id="res-reason">原因：急ブレーキ</div>
+      <p id="res-desc"></p>
+      <button id="retry-btn" class="primary-btn">もう一回乗る</button>
+      <button id="share-btn" class="share-btn">結果をXでポスト</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const wrap = document.getElementById('game-wrap');
+
+  const STATIONS = [
+    { code:'JY01', name:'東京', crowd:0.85 },
+    { code:'JY30', name:'有楽町', crowd:0.75 },
+    { code:'JY29', name:'新橋', crowd:0.85 },
+    { code:'JY28', name:'浜松町', crowd:0.6 },
+    { code:'JY27', name:'田町', crowd:0.65 },
+    { code:'JY26', name:'高輪ゲートウェイ', crowd:0.45 },
+    { code:'JY25', name:'品川', crowd:0.9 },
+    { code:'JY24', name:'大崎', crowd:0.65 },
+    { code:'JY23', name:'五反田', crowd:0.65 },
+    { code:'JY22', name:'目黒', crowd:0.7 },
+    { code:'JY21', name:'恵比寿', crowd:0.8 },
+    { code:'JY20', name:'渋谷', crowd:1.0 },
+    { code:'JY19', name:'原宿', crowd:0.8 },
+    { code:'JY18', name:'代々木', crowd:0.65 },
+    { code:'JY17', name:'新宿', crowd:1.0 },
+    { code:'JY16', name:'新大久保', crowd:0.75 },
+    { code:'JY15', name:'高田馬場', crowd:0.85 },
+    { code:'JY14', name:'目白', crowd:0.55 },
+    { code:'JY13', name:'池袋', crowd:0.98 },
+    { code:'JY12', name:'大塚', crowd:0.55 },
+    { code:'JY11', name:'巣鴨', crowd:0.55 },
+    { code:'JY10', name:'駒込', crowd:0.5 },
+    { code:'JY09', name:'田端', crowd:0.55 },
+    { code:'JY08', name:'西日暮里', crowd:0.65 },
+    { code:'JY07', name:'日暮里', crowd:0.75 },
+    { code:'JY06', name:'鶯谷', crowd:0.5 },
+    { code:'JY05', name:'上野', crowd:0.9 },
+    { code:'JY04', name:'御徒町', crowd:0.75 },
+    { code:'JY03', name:'秋葉原', crowd:0.88 },
+    { code:'JY02', name:'神田', crowd:0.75 }
+  ];
+
+  // UI要素
+  const jyBadge = document.getElementById('jy-badge');
+  const stNameEl = document.getElementById('station-name');
+  const stSubEl = document.getElementById('station-sub');
+  const coffeePctEl = document.getElementById('coffee-pct');
+  const gFill = document.getElementById('g-fill');
+  const eventBanner = document.getElementById('event-banner');
+  const spillToast = document.getElementById('spill-toast');
+  const startOverlay = document.getElementById('start-overlay');
+  const resultOverlay = document.getElementById('result-overlay');
+  const muteBtn = document.getElementById('mute-btn');
+
+  let mode = 'loop';
+  let running = false;
+  let muted = false;
+  let W = 400, H = 700, dpr = 1;
+
+  // Web Audio
+  let audioCtx = null;
+  function initAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function playTone(freq, dur, type='sine', gain=0.06) {
+    if (muted || !audioCtx) return;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  }
+  function playClack() {
+    playTone(110, 0.055, 'triangle', 0.04);
+    setTimeout(() => playTone(92, 0.06, 'triangle', 0.03), 90);
+  }
+  function playChime(idx) {
+    const base = 520 + (idx % 5) * 45;
+    playTone(base, 0.14, 'sine', 0.05);
+    setTimeout(() => playTone(base * 1.25, 0.18, 'sine', 0.05), 110);
+    setTimeout(() => playTone(base * 1.5, 0.24, 'sine', 0.045), 220);
+  }
+  function playAlert() {
+    playTone(760, 0.09, 'square', 0.035);
+    setTimeout(() => playTone(620, 0.09, 'square', 0.035), 100);
+  }
+  function playSplash() {
+    playTone(260, 0.07, 'sawtooth', 0.035);
+  }
+  function vibrate(ms) {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  }
+
+  muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  });
+
+  // モード選択
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      mode = btn.dataset.mode;
+    });
+  });
+
+  // リサイズ
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = wrap.clientWidth;
+    H = wrap.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ゲーム状態
+  let t = 0;
+  let stationIdx = 0;
+  let stationsCleared = 0;
+  let stationTimer = 0;
+  const STATION_DUR = 3.2; // 1駅あたり約3.2秒（30駅≒96秒）
+  let clackTimer = 0;
+
+  let coffee = 100;
+  let lastCause = '通常走行の揺れ';
+  let spillToastTimer = 0;
+
+  // カップ＆液面物理
+  let targetTilt = 0;
+  let cupTilt = 0;      // ラジアン
+  let liquidAngle = 0;  // カップに対する液面の相対角
+  let liquidVel = 0;
+
+  // 電車の外力・車内表現
+  let trainForce = 0;   // -1 〜 +1 付近
+  let cabinRoll = 0;
+  let cabinShiftX = 0;
+  let railBumpY = 0;
+  let strapAngle = 0;
+  let strapVel = 0;
+  let scrollX = 0;
+  let trainSpeed = 1;
+
+  // イベント
+  let evType = 'none';  // 'none' | 'brake_warn' | 'brake' | 'curve_warn' | 'curve' | 'lean_warn' | 'lean'
+  let evTimer = 0;
+  let evDir = 1;
+  let evCooldown = 2.4;
+
+  // パーティクル
+  let droplets = [];
+  let speedLines = [];
+  for (let i = 0; i < 18; i++) {
+    speedLines.push({
+      x: Math.random() * 600,
+      y: Math.random() * 260,
+      len: 24 + Math.random() * 55,
+      spd: 0.8 + Math.random() * 0.9
+    });
+  }
+
+  // 入力
+  let dragging = false;
+  let dragStartX = 0;
+  let keys = { left: false, right: false };
+
+  wrap.addEventListener('pointerdown', (e) => {
+    if (!running) return;
+    initAudio();
+    dragging = true;
+    dragStartX = e.clientX;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!running || !dragging) return;
+    const dx = e.clientX - dragStartX;
+    targetTilt = Math.max(-0.55, Math.min(0.55, dx / (W * 0.36)));
+  });
+  window.addEventListener('pointerup', () => { dragging = false; });
+  window.addEventListener('pointercancel', () => { dragging = false; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  });
+
+  function showBanner(text) {
+    eventBanner.textContent = text;
+    eventBanner.style.opacity = '1';
+  }
+  function hideBanner() {
+    eventBanner.style.opacity = '0';
+  }
+  function showSpillToast(text) {
+    spillToast.textContent = text;
+    spillToast.style.opacity = '1';
+    spillToastTimer = 1.0;
+  }
+
+  function updateHUD() {
+    const st = STATIONS[stationIdx];
+    const next = STATIONS[(stationIdx + 1) % STATIONS.length];
+    jyBadge.textContent = st.code;
+    stNameEl.textContent = st.name;
+    stSubEl.textContent = `次は ${next.name}`;
+    coffeePctEl.textContent = `${Math.max(0, Math.round(coffee))}%`;
+
+    const pct = Math.min(1, Math.abs(trainForce) / 1.15);
+    gFill.style.width = `${pct * 50}%`;
+    gFill.style.left = trainForce >= 0 ? '50%' : `${50 - pct * 50}%`;
+    gFill.style.background = pct > 0.65 ? '#ff5555' : (pct > 0.35 ? '#ffb03a' : '#80c241');
+  }
+
+  function startGame() {
+    initAudio();
+    t = 0;
+    stationIdx = 0;
+    stationsCleared = 0;
+    stationTimer = 0;
+    coffee = 100;
+    cupTilt = 0;
+    targetTilt = 0;
+    liquidAngle = 0;
+    liquidVel = 0;
+    trainForce = 0;
+    cabinRoll = 0;
+    cabinShiftX = 0;
+    strapAngle = 0;
+    strapVel = 0;
+    evType = 'none';
+    evTimer = 0;
+    evCooldown = 2.2;
+    droplets = [];
+    hideBanner();
+    startOverlay.classList.add('hidden');
+    resultOverlay.classList.add('hidden');
+    running = true;
+    updateHUD();
+  }
+
+  function endGame(cleared) {
+    running = false;
+    hideBanner();
+    const st = STATIONS[stationIdx];
+    const rem = Math.max(0, Math.round(coffee));
+    const resTag = document.getElementById('res-tag');
+    const resTitle = document.getElementById('res-title');
+    const resStat = document.getElementById('res-stat');
+    const resReason = document.getElementById('res-reason');
+    const resDesc = document.getElementById('res-desc');
+
+    let shareText = '';
+    if (cleared) {
+      resTag.textContent = 'CLEAR!';
+      resTitle.textContent = '山手線一周 達成！';
+      resStat.textContent = `残量 ${rem}%`;
+      resReason.textContent = rem >= 80 ? '評価：達人級の体幹' : (rem >= 45 ? '評価：なんとか出社セーフ' : '評価：スーツに少しシミあり');
+      resDesc.textContent = `東京駅までコーヒーを ${rem}% 守り抜きました！`;
+      shareText = `「絶対にこぼせない山手線コーヒー」で山手線一周クリア！残量${rem}%で東京駅に帰還☕ #山手線コーヒー`;
+    } else if (mode === 'perfect') {
+      resTag.textContent = 'OUT!';
+      resTitle.textContent = `${st.name}駅で脱落`;
+      resStat.textContent = `${stationsCleared}駅 耐えた`;
+      resReason.textContent = `原因：${lastCause}`;
+      resDesc.textContent = `一滴こぼした瞬間に即終了モードでした。`;
+      shareText = `「絶対にこぼせない山手線コーヒー（一滴もこぼすな）」で${st.name}駅（${stationsCleared}駅）でこぼした…原因：${lastCause} #山手線コーヒー`;
+    } else {
+      resTag.textContent = 'GAME OVER';
+      resTitle.textContent = `${st.name}駅で全滅…`;
+      resStat.textContent = `${stationsCleared}駅 記録`;
+      resReason.textContent = `原因：${lastCause}`;
+      resDesc.textContent = `残量が0%になりました。${st.name}付近の揺れがキツかった…`;
+      shareText = `「絶対にこぼせない山手線コーヒー」で${st.name}駅（${stationsCleared}駅）まで耐えたけど全滅！原因：${lastCause} #山手線コーヒー`;
+    }
+
+    resultOverlay.classList.remove('hidden');
+    document.getElementById('share-btn').onclick = () => {
+      const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
+      window.open(url, '_blank');
+    };
+  }
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+  document.getElementById('retry-btn').addEventListener('click', startGame);
+
+  function spawnDroplet(side) {
+    const cx = W * 0.5;
+    const cy = H * 0.62;
+    for (let i = 0; i < 2; i++) {
+      droplets.push({
+        x: cx + side * 42 + (Math.random() - 0.5) * 8,
+        y: cy - 52,
+        vx: side * (55 + Math.random() * 85),
+        vy: -(80 + Math.random() * 90),
+        r: 3 + Math.random() * 4,
+        life: 1
+      });
+    }
+  }
+
+  function step(dt) {
+    if (!running) return;
+    t += dt;
+
+    // キーボード操作
+    if (keys.left) targetTilt = Math.max(-0.55, targetTilt - dt * 2.2);
+    if (keys.right) targetTilt = Math.min(0.55, targetTilt + dt * 2.2);
+    if (!dragging && !keys.left && !keys.right) {
+      targetTilt *= Math.pow(0.08, dt);
+    }
+    cupTilt += (targetTilt - cupTilt) * Math.min(1, dt * 11);
+
+    // 駅進行
+    const st = STATIONS[stationIdx];
+    const diffMult = 1 + Math.min(1.15, stationsCleared * 0.032);
+    stationTimer += dt;
+    if (stationTimer >= STATION_DUR) {
+      stationTimer = 0;
+      stationsCleared++;
+      stationIdx = (stationIdx + 1) % STATIONS.length;
+      playChime(stationIdx);
+      if (mode === 'loop' && stationsCleared >= STATIONS.length) {
+        endGame(true);
+        return;
+      }
+      updateHUD();
+    }
+
+    // 駅停車中は揺れを少し落ち着かせる
+    const inStationCalm = stationTimer > STATION_DUR - 0.55;
+    trainSpeed += ((inStationCalm ? 0.35 : 1.0) - trainSpeed) * Math.min(1, dt * 4);
+
+    // ガタンゴトン音
+    clackTimer -= dt * trainSpeed;
+    if (clackTimer <= 0 && !inStationCalm) {
+      clackTimer = 0.62;
+      playClack();
+    }
+
+    // イベント管理
+    if (evType === 'none') {
+      evCooldown -= dt * (0.75 + st.crowd * 0.5);
+      if (evCooldown <= 0 && !inStationCalm) {
+        evDir = Math.random() < 0.5 ? -1 : 1;
+        const r = Math.random();
+        if (r < 0.36) {
+          evType = 'brake_warn'; evTimer = 0.7;
+          showBanner('⚠ 急ブレーキ！');
+        } else if (r < 0.70) {
+          evType = 'curve_warn'; evTimer = 0.75;
+          showBanner(evDir > 0 ? '⚠ 右カーブ注意！' : '⚠ 左カーブ注意！');
+        } else {
+          evType = 'lean_warn'; evTimer = 0.8;
+          showBanner(evDir > 0 ? '⚠ 右から居眠り乗客！' : '⚠ 左から居眠り乗客！');
+        }
+        playAlert();
+      }
+    } else {
+      evTimer -= dt;
+      if (evTimer <= 0) {
+        if (evType === 'brake_warn') { evType = 'brake'; evTimer = 0.9; vibrate(35); }
+        else if (evType === 'curve_warn') { evType = 'curve'; evTimer = 1.2; }
+        else if (evType === 'lean_warn') { evType = 'lean'; evTimer = 1.25; }
+        else {
+          evType = 'none';
+          hideBanner();
+          evCooldown = Math.max(1.3, (3.2 - stationsCleared * 0.04) * (0.85 + Math.random() * 0.4));
+        }
+      }
+    }
+
+    // 外力計算（通常＋イベント）
+    let baseSway = (Math.sin(t * 2.1) * 0.24 + Math.sin(t * 4.7) * 0.1) * diffMult * (inStationCalm ? 0.25 : 1);
+    let evForce = 0;
+    let pushCup = 0;
+    let causeLabel = 'ガタンゴトン揺れ';
+
+    if (evType === 'brake') {
+      evForce = 0.82 * diffMult * (evDir);
+      trainSpeed = 0.18;
+      causeLabel = '急ブレーキ！';
+    } else if (evType === 'curve') {
+      evForce = 0.68 * diffMult * evDir;
+      causeLabel = '急カーブ！';
+    } else if (evType === 'lean') {
+      evForce = 0.45 * diffMult * evDir;
+      pushCup = 0.22 * evDir;
+      causeLabel = '隣の人の居眠り！';
+    }
+
+    trainForce = baseSway + evForce;
+    const effectiveTilt = cupTilt + pushCup;
+
+    // 車内・窓・つり革への物理連動（言葉なしで揺れが伝わるように強めに反映）
+    cabinRoll += (trainForce * 0.068 - cabinRoll) * Math.min(1, dt * 8);
+    cabinShiftX += (trainForce * 26 - cabinShiftX) * Math.min(1, dt * 7);
+    railBumpY = (Math.sin(t * 17) * 1.6 + Math.sin(t * 31) * 0.9) * trainSpeed * (inStationCalm ? 0.2 : 1);
+    scrollX += dt * 420 * trainSpeed;
+
+    // つり革の振り子（予兆として目立つように大きめに振れる）
+    const strapAccel = -15.5 * strapAngle - 2.6 * strapVel + trainForce * 9.5;
+    strapVel += strapAccel * dt;
+    strapAngle += strapVel * dt;
+
+    // 液面の振り子物理（減衰をしっかり効かせて操作しやすく）
+    const gTerm = -13.5 * liquidAngle;
+    const dampTerm = -3.3 * liquidVel;
+    const inputTerm = (trainForce * 7.8) - (effectiveTilt * 9.2);
+    liquidVel += (gTerm + dampTerm + inputTerm) * dt;
+    liquidAngle += liquidVel * dt;
+    liquidAngle = Math.max(-0.95, Math.min(0.95, liquidAngle));
+
+    // こぼれ判定
+    const spillLimit = 0.44 + (1 - coffee / 100) * 0.16;
+    if (Math.abs(liquidAngle) > spillLimit) {
+      const over = Math.abs(liquidAngle) - spillLimit;
+      const side = liquidAngle >= 0 ? 1 : -1;
+      coffee -= over * 48 * dt;
+      lastCause = Math.abs(effectiveTilt) > 0.42 && Math.sign(effectiveTilt) === -side
+        ? '傾けすぎ！'
+        : causeLabel;
+
+      if (Math.random() < 0.45) {
+        spawnDroplet(side);
+        playSplash();
+        vibrate(18);
+      }
+      if (spillToastTimer <= 0) {
+        showSpillToast(`💦 ${lastCause}`);
+      }
+      if (mode === 'perfect') {
+        coffee = 0;
+        endGame(false);
+        return;
+      }
+      if (coffee <= 0) {
+        coffee = 0;
+        endGame(false);
+        return;
+      }
+    }
+
+    if (spillToastTimer > 0) {
+      spillToastTimer -= dt;
+      if (spillToastTimer <= 0) spillToast.style.opacity = '0';
+    }
+
+    // 飛沫更新
+    droplets = droplets.filter(d => d.life > 0);
+    for (const d of droplets) {
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.vy += 420 * dt;
+      d.life -= dt * 1.4;
+    }
+
+    // スピード線
+    for (const s of speedLines) {
+      s.x -= dt * 520 * trainSpeed * s.spd;
+      if (s.x + s.len < 0) {
+        s.x = W + 40;
+        s.y = Math.random() * 240;
+      }
+    }
+
+    updateHUD();
+  }
+
+  function drawBackground() {
+    const st = STATIONS[stationIdx];
+
+    ctx.save();
+    ctx.translate(W * 0.5 + cabinShiftX, H * 0.5 + railBumpY);
+    ctx.rotate(cabinRoll);
+    ctx.translate(-W * 0.5, -H * 0.5);
+
+    // 車内壁
+    ctx.fillStyle = '#dde5dc';
+    ctx.fillRect(-60, -60, W + 120, H + 120);
+
+    // 大きな窓（外の景色でスピード感とブレーキを見せる）
+    const winX = -20, winY = H * 0.14, winW = W + 40, winH = H * 0.34;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(winX, winY, winW, winH);
+    ctx.clip();
+
+    // 空（夕暮れ〜夜前の都会グラデーション）
+    const sky = ctx.createLinearGradient(0, winY, 0, winY + winH);
+    sky.addColorStop(0, '#5a7ea8');
+    sky.addColorStop(0.65, '#9ab5d1');
+    sky.addColorStop(1, '#dce3ea');
+    ctx.fillStyle = sky;
+    ctx.fillRect(winX, winY, winW, winH);
+
+    // 流れるビル群
+    const bCount = 12;
+    for (let i = 0; i < bCount; i++) {
+      const bx = ((i * 78 - (scrollX * 0.35) % (bCount * 78)) + bCount * 78) % (bCount * 78) - 80;
+      const bh = 65 + (i * 37) % 115;
+      ctx.fillStyle = i % 2 === 0 ? '#46586e' : '#586c82';
+      ctx.fillRect(bx, winY + winH - bh, 56, bh);
+    }
+
+    // 架線柱（速く流れる手前の基準）
+    const pSpacing = 190;
+    for (let i = 0; i < 4; i++) {
+      const px = ((i * pSpacing - scrollX % pSpacing) + pSpacing * 4) % (pSpacing * 4) - 60;
+      ctx.fillStyle = 'rgba(40,48,54,0.68)';
+      ctx.fillRect(px, winY, 10, winH);
+    }
+
+    // スピード線
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 1.5;
+    for (const s of speedLines) {
+      if (s.y < winH) {
+        ctx.beginPath();
+        ctx.moveTo(s.x, winY + s.y);
+        ctx.lineTo(s.x + s.len * trainSpeed, winY + s.y);
+        ctx.stroke();
+      }
+    }
+
+    // 急ブレーキ警告時は窓に赤いフラッシュ
+    if (evType === 'brake_warn' || evType === 'brake') {
+      ctx.fillStyle = 'rgba(220, 40, 40, 0.22)';
+      ctx.fillRect(winX, winY, winW, winH);
+    }
+    ctx.restore();
+
+    // 窓枠
+    ctx.strokeStyle = '#9aa89c';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(winX, winY, winW, winH);
+
+    // 山手線の緑ライン
+    ctx.fillStyle = '#80c241';
+    ctx.fillRect(-60, winY + winH + 6, W + 120, 12);
+
+    // 混雑度に応じた背景乗客シルエット
+    const pNum = Math.floor(2 + st.crowd * 5);
+    ctx.fillStyle = 'rgba(45, 56, 49, 0.22)';
+    for (let i = 0; i < pNum; i++) {
+      const px = 40 + (i / pNum) * (W - 60);
+      const py = H * 0.42 + (i % 2) * 14;
+      ctx.beginPath();
+      ctx.arc(px, py, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(px - 26, py + 18, 52, 180);
+    }
+
+    // 居眠り乗客イベント時のシルエット
+    if (evType === 'lean_warn' || evType === 'lean') {
+      const side = evDir;
+      const leanProg = evType === 'lean' ? 1 : 0.45;
+      const ox = side > 0 ? W - 20 - leanProg * 75 : 20 + leanProg * 75;
+      ctx.fillStyle = evType === 'lean' ? 'rgba(180, 55, 45, 0.78)' : 'rgba(60, 70, 65, 0.55)';
+      ctx.beginPath();
+      ctx.arc(ox, H * 0.54, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(ox - 46, H * 0.58, 92, 240);
+    }
+
+    // 上部バー＆大きく揺れるつり革（視覚的な横Gセンサー）
+    const barY = H * 0.10;
+    ctx.fillStyle = '#7f8c82';
+    ctx.fillRect(-40, barY, W + 80, 8);
+
+    const strapCount = 5;
+    for (let i = 0; i < strapCount; i++) {
+      const sx = (W / (strapCount + 1)) * (i + 1);
+      ctx.save();
+      ctx.translate(sx, barY + 4);
+      ctx.rotate(strapAngle * 1.48);
+      // ベルト
+      ctx.fillStyle = '#e6eae6';
+      ctx.fillRect(-3.5, 0, 7, 56);
+      // 持ち手（三角・丸）
+      ctx.strokeStyle = '#d9e0da';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 72, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 床
+    ctx.fillStyle = '#c2cbc1';
+    ctx.fillRect(-60, H * 0.72, W + 120, H * 0.4);
+
+    ctx.restore();
+  }
+
+  function drawCupAndHand() {
+    const cx = W * 0.5 + (evType === 'lean' ? evDir * 24 : 0);
+    const cy = H * 0.65;
+    const tremble = Math.abs(trainForce) > 0.65 ? (Math.random() - 0.5) * 3.5 : 0;
+
+    ctx.save();
+    ctx.translate(cx + tremble, cy);
+    ctx.rotate(cupTilt + (evType === 'lean' ? evDir * 0.12 : 0));
+
+    // スーツの袖とシャツ
+    ctx.fillStyle = '#232c38';
+    ctx.fillRect(-34, 88, 68, 160);
+    ctx.fillStyle = '#f2f5f7';
+    ctx.fillRect(-29, 76, 58, 18);
+
+    // 後ろの指
+    ctx.fillStyle = '#e8bca0';
+    ctx.beginPath();
+    ctx.roundRect(-52, 8, 22, 64, 10);
+    ctx.fill();
+
+    // カップ本体（台形クリップ）
+    const topW = 86, botW = 62, cupH = 112;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-topW / 2, -cupH / 2);
+    ctx.lineTo(topW / 2, -cupH / 2);
+    ctx.lineTo(botW / 2, cupH / 2);
+    ctx.lineTo(-botW / 2, cupH / 2);
+    ctx.closePath();
+    ctx.fillStyle = '#f7f4ef';
+    ctx.fill();
+    ctx.clip();
+
+    // コーヒー液体
+    const levelY = -cupH / 2 + 12 + (1 - coffee / 100) * (cupH - 20);
+    ctx.save();
+    ctx.translate(0, levelY);
+    ctx.rotate(liquidAngle);
+    ctx.fillStyle = '#4e2912';
+    ctx.fillRect(-100, 0, 200, 180);
+    // 表面のハイライト
+    ctx.fillStyle = '#7c4827';
+    ctx.fillRect(-100, 0, 200, 6);
+    ctx.restore();
+
+    // クラフト紙スリーブ
+    ctx.fillStyle = '#b98d62';
+    ctx.fillRect(-60, -8, 120, 48);
+    ctx.restore();
+
+    // カップ輪郭
+    ctx.strokeStyle = '#c8bfb3';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-topW / 2, -cupH / 2);
+    ctx.lineTo(topW / 2, -cupH / 2);
+    ctx.lineTo(botW / 2, cupH / 2);
+    ctx.lineTo(-botW / 2, cupH / 2);
+    ctx.closePath();
+    ctx.stroke();
+
+    // フチの危険サイン（こぼれそうな側が赤く光る）
+    const spillLimit = 0.44 + (1 - coffee / 100) * 0.16;
+    const ratio = Math.abs(liquidAngle) / spillLimit;
+    if (ratio > 0.65) {
+      const side = liquidAngle >= 0 ? 1 : -1;
+      ctx.strokeStyle = `rgba(255, 65, 40, ${Math.min(1, (ratio - 0.55) * 2.2)})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(side * (topW / 2 - 4), -cupH / 2, 16, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 手前の親指・手のひら（スリーブを握る感じ）
+    ctx.fillStyle = '#f0c7ac';
+    ctx.beginPath();
+    ctx.roundRect(22, 6, 32, 66, 12);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(-24, 38, 66, 42, 14);
+    ctx.fill();
+
+    ctx.restore();
+
+    // 飛沫
+    for (const d of droplets) {
+      ctx.fillStyle = `rgba(78, 41, 18, ${Math.max(0, d.life)})`;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    step(dt);
+    drawBackground();
+    drawCupAndHand();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
